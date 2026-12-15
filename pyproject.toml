@@ -1,0 +1,67 @@
+[project]
+name = "change-detection"
+version = "0.1.0"
+description = "Example code sets to identify areas of change in geospatial data"
+authors = [{name = "Andrew McMenamin"}]
+readme = "README.md"
+license = "MIT"
+keywords = ["geospatial", "geoparquet", "change-detection", "GIS"]
+requires-python = ">=3.12"
+# Core vector / tabular stack shared by every package (linz_features needs only this).
+dependencies = [
+	"geopandas>=1.2",
+	"numpy>=2.5",
+	"pandas>=3.1",
+	"pyarrow>=26.0",
+	"pyogrio>=0.13",
+	"pyproj>=3.8",
+	"shapely>=2.2",
+]
+
+# Install per package, e.g. `uv sync --extra parquet`, or everything with `uv sync --all-extras`.
+[project.optional-dependencies]
+# parquet_compare_data: GeoParquet release changelogs
+parquet = [
+	"duckdb>=2.0",
+]
+# parquet_compare_data: PostgreSQL changelog and export scripts
+postgres = [
+	"psycopg[binary]>=3.3",
+	"sqlalchemy>=2.1",
+]
+# world_settlement_footprint: WSF Zarr extraction and change clustering
+wsf = [
+	"obstore>=0.12",
+	"rasterio>=1.5",
+	# 0.25+ needs Python 3.13; 0.23 is the latest for 3.12
+	"rioxarray>=0.23",
+	"scikit-learn>=1.10",
+	"xarray>=2026.12",
+	"zarr>=3.4",
+]
+
+# Run with `uv run <command> --help`. The extra each command needs is noted.
+[project.scripts]
+# linz_features (core; paths are set inside each script)
+road-line-compare = "src.linz_features.road_line_compare:main"
+road-line-names = "src.linz_features.road_line_names:main"
+# parquet_compare_data
+generate-datachange = "src.parquet_compare_data.generate_datachange_cli:main"            # parquet
+compare-geometry = "src.parquet_compare_data.compare_geometry:main"                       # core
+generate-datachange-postgres = "src.parquet_compare_data.generate_datachange_postgres:main" # postgres
+export-gpkg-geoparquet = "src.parquet_compare_data.export_parquet.run_export_gkpg:main"   # core
+export-postgres-geoparquet = "src.parquet_compare_data.export_parquet.export_to_geoparquet_geopandas:main" # postgres
+# world_settlement_footprint (wsf)
+wsf-extract = "src.world_settlement_footprint.extract_wsf_dataset:main"
+wsf-extract-example = "src.world_settlement_footprint.run_extract_wsf:main"
+wsf-latest-changes = "src.world_settlement_footprint.extract_latest_changes:main"
+wsf-latest-changes-example = "src.world_settlement_footprint.run_extract_latest_changes:main"
+wsf-cluster = "src.world_settlement_footprint.cluster_latest_changes:main"
+wsf-cluster-example = "src.world_settlement_footprint.run_cluster_latest_changes:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]

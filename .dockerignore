@@ -1,0 +1,12 @@
+# Keep the build context to source code and the dependency files.
+.git
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+# Local data and outputs
+**/data
+**/output
+**/*.gpkg
+**/*.tif
+**/*.parquet
