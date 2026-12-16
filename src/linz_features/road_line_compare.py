@@ -11,9 +11,10 @@ beside the address road ``full_road_name`` (upper case). ``name_matches`` compar
 them ignoring case; a null (or blank) name means no name, so a road line with no
 name joined to a named road does not match. By default only joined road lines that
 do not match are written, to ``road_line_names_mismatch.csv`` / ``.parquet``; with
-``--all`` every road line is written to ``road_line_names_export.csv`` and the
-joined ones to ``road_line_names_export.parquet``. The GeoParquet files have the
-address road geometry.
+``--all`` every road line is written to ``road_line_names_export.csv`` / ``.parquet``.
+The GeoParquet files have the road line geometry. With ``--reason``, a
+``mismatch_reason`` column says why each mismatched name differs (see
+``mismatch_reason``).
 
 **Missing road lines.** In NZTM2000, a ``buffer_metres`` buffer around each address
 road's halfway point is tested against the road lines. Buffers touching none are
@@ -25,7 +26,10 @@ bounding box per cluster.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
+import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +54,30 @@ DEFAULT_CLUSTER_DISTANCE_METRES = 100.0
 
 ROAD_LINE_COLUMNS = ["t50_fid", "name", "metadata"]
 NAME_OUTPUT_COLUMNS = ["t50_fid", "source_id", "name", "road_id", "full_road_name", "name_matches"]
+REASON_COLUMN = "mismatch_reason"
+
+# Road type abbreviations expanded by the "abbreviation" mismatch reason.
+ROAD_TYPE_ABBREVIATIONS = {
+    "AVE": "AVENUE",
+    "AV": "AVENUE",
+    "BLVD": "BOULEVARD",
+    "CL": "CLOSE",
+    "CRES": "CRESCENT",
+    "CT": "COURT",
+    "DR": "DRIVE",
+    "GR": "GROVE",
+    "HWY": "HIGHWAY",
+    "LN": "LANE",
+    "MT": "MOUNT",
+    "PDE": "PARADE",
+    "PL": "PLACE",
+    "RD": "ROAD",
+    "SQ": "SQUARE",
+    "ST": "STREET",
+    "TCE": "TERRACE",
+}
+# Names at least this similar (difflib ratio, 0-1) after normalising are "spelling".
+SPELLING_SIMILARITY = 0.8
 
 ABOUT_FILE_NAME = "about_data.txt"
 # Written to the output folder only when the file is not already there, so local
@@ -71,13 +99,29 @@ road_line_names_mismatch.csv
     Road lines whose name does not match the address road's full_road_name
     (ignoring case). A road line with no name counts as a mismatch.
 road_line_names_mismatch.parquet
-    The same rows, with the address road geometry.
+    The same rows, with the road line geometry.
 road_line_names_export.csv / .parquet  (only when run with --all)
-    Every road line (CSV), or every linked road line (GeoParquet).
+    Every road line, with the road line geometry in the GeoParquet.
 
 Columns: t50_fid, source_id, name (road line), road_id, full_road_name
 (address road, upper case), name_matches (True / False; empty when the road
 line has no linked address road).
+
+mismatch_reason (only when run with --reason), for rows where name_matches is
+False. One or more of these, separated by ";":
+    no_road_line_name   the road line has no name
+    no_address_name     the address road has no full_road_name
+    invalid_character   a control or invisible character in a name (e.g. U+0080)
+    macron              the names differ only in macrons (e.g. POKAIROA / POKAIROA
+                        with a macron on the O)
+    spacing             extra or missing spaces
+    punctuation         punctuation, or & against AND
+    abbreviation        a road type abbreviation (RD / ROAD, ST / STREET, ...)
+or, when the names still differ after allowing for all of those, one of:
+    word_order          the same words in a different order
+    partial_name        one name contains the other (HEUHEU STREET / TE HEUHEU STREET)
+    spelling            similar spelling (KEPA ROAD / KEEPA ROAD)
+    different_name      a different name
 
 Missing road line check
 -----------------------
@@ -122,6 +166,108 @@ def blank_to_null(names: pd.Series) -> pd.Series:
     return names.where(names.ne(""))
 
 
+def _remove_invalid_characters(name: str) -> str:
+    """Remove control and other invisible characters, e.g. a stray U+0080 inside a name."""
+    return "".join(character for character in name if not unicodedata.category(character).startswith("C"))
+
+
+def _strip_macrons(name: str) -> str:
+    """Remove macrons and other accents: PŌKAIROA -> POKAIROA."""
+    decomposed = unicodedata.normalize("NFKD", name)
+    return "".join(character for character in decomposed if not unicodedata.combining(character))
+
+
+def _normalise_punctuation(name: str) -> str:
+    """Replace & with AND, drop apostrophes, and replace other punctuation with one space.
+
+    Only the spaces next to the punctuation are changed, so other spacing
+    differences are still reported as ``spacing``: T.Y. DUNCAN -> T Y DUNCAN,
+    ST MARY'S -> ST MARYS.
+    """
+    name = re.sub(r"\s*&\s*", " AND ", name)
+    name = name.replace("'", "").replace("\u2019", "")
+    name = re.sub(r"\s*[^\w\s]+\s*", " ", name)
+    return name.strip()
+
+
+def _expand_abbreviations(name: str) -> str:
+    """Expand road type abbreviations word by word: RD -> ROAD."""
+    return " ".join(ROAD_TYPE_ABBREVIATIONS.get(word, word) for word in name.split(" "))
+
+
+# Each mismatch reason and the normalisation that removes that kind of difference.
+# "spacing" is handled in the comparison itself.
+_NAME_NORMALISERS = {
+    "invalid_character": _remove_invalid_characters,
+    "macron": _strip_macrons,
+    "punctuation": _normalise_punctuation,
+    "abbreviation": _expand_abbreviations,
+}
+_ALL_REASONS = ("invalid_character", "macron", "spacing", "punctuation", "abbreviation")
+
+
+def _names_equal_allowing(name: str, address_name: str, reasons: set[str]) -> bool:
+    """Compare two upper-case names after removing the kinds of difference in ``reasons``."""
+    for reason, normalise in _NAME_NORMALISERS.items():
+        if reason in reasons:
+            name, address_name = normalise(name), normalise(address_name)
+    if "spacing" in reasons:
+        return name.split() == address_name.split()
+    return name == address_name
+
+
+def mismatch_reason(name, full_road_name) -> str | None:
+    """Return why a road line ``name`` differs from an address road ``full_road_name``.
+
+    Returns ``None`` when the names match (ignoring case) or both are missing.
+    When one name is missing: ``no_road_line_name`` or ``no_address_name``.
+
+    Otherwise, if the names become equal once invalid (control) characters,
+    macrons, spacing, punctuation and road type abbreviations are allowed for, it lists each of those that is needed,
+    separated by ``;`` (for example ``macron`` or ``macron;abbreviation``). A
+    reason is listed only if the names still differ without allowing for it, so a
+    macron on both names is not reported.
+
+    If the names still differ: ``word_order`` when they have the same words in a
+    different order, ``partial_name`` when one contains the other, ``spelling`` when they are at least ``SPELLING_SIMILARITY`` similar, else
+    ``different_name``.
+    """
+    name = None if pd.isna(name) or not str(name).strip() else str(name).strip().upper()
+    address_name = (
+        None if pd.isna(full_road_name) or not str(full_road_name).strip() else str(full_road_name).strip().upper()
+    )
+    if name is None and address_name is None:
+        return None
+    if name is None:
+        return "no_road_line_name"
+    if address_name is None:
+        return "no_address_name"
+    if name == address_name:
+        return None
+
+    all_reasons = set(_ALL_REASONS)
+    if _names_equal_allowing(name, address_name, all_reasons):
+        needed = [
+            reason
+            for reason in _ALL_REASONS
+            if not _names_equal_allowing(name, address_name, all_reasons - {reason})
+        ]
+        return ";".join(needed)
+
+    normalised_name, normalised_address = name, address_name
+    for normalise in _NAME_NORMALISERS.values():
+        normalised_name, normalised_address = normalise(normalised_name), normalise(normalised_address)
+    normalised_name = " ".join(normalised_name.split())
+    normalised_address = " ".join(normalised_address.split())
+    if sorted(normalised_name.split()) == sorted(normalised_address.split()):
+        return "word_order"
+    if normalised_name in normalised_address or normalised_address in normalised_name:
+        return "partial_name"
+    if difflib.SequenceMatcher(None, normalised_name, normalised_address).ratio() >= SPELLING_SIMILARITY:
+        return "spelling"
+    return "different_name"
+
+
 @dataclass(frozen=True)
 class RoadLineCompareConfig:
     """Inputs, output folder, name export mode and distances for one run."""
@@ -134,6 +280,8 @@ class RoadLineCompareConfig:
     output_folder: Path = DEFAULT_OUTPUT_FOLDER
     # True (default): name outputs hold only joined road lines whose name does not match.
     name_mismatches_only: bool = True
+    # Add a mismatch_reason column to the name outputs.
+    add_mismatch_reason: bool = False
     buffer_metres: float = DEFAULT_BUFFER_METRES
     cluster_distance_metres: float = DEFAULT_CLUSTER_DISTANCE_METRES
 
@@ -149,7 +297,7 @@ class RoadLineCompareConfig:
 
     @property
     def names_geoparquet_path(self) -> Path:
-        """Name check GeoParquet output (joined road lines only)."""
+        """Name check GeoParquet output (same rows as the CSV, with road line geometry)."""
         return self.output_folder / f"{self.names_stem}.parquet"
 
     @property
@@ -235,10 +383,13 @@ class RoadLineComparer:
 
         ``name_matches`` compares ``name`` with ``full_road_name`` ignoring case; a
         missing name on one side only is a mismatch. It is null for road lines that
-        were not joined. Geometry is the address road's.
+        were not joined. Every road line is kept, with its own geometry and CRS.
+        With ``add_mismatch_reason``, a ``mismatch_reason`` column is added for
+        rows where ``name_matches`` is False (null elsewhere).
         """
-        joined = pd.DataFrame(road_lines.drop(columns=road_lines.geometry.name)).merge(
-            address_roads,
+        road_line_geometry = road_lines.geometry.name
+        joined = pd.DataFrame(road_lines).merge(
+            pd.DataFrame(address_roads[["road_id", "full_road_name"]]),
             left_on="source_id",
             right_on="road_id",
             how="left",
@@ -250,7 +401,17 @@ class RoadLineComparer:
 
         same = joined["name"].str.upper().fillna("") == joined["full_road_name"].fillna("")
         joined["name_matches"] = same.astype("boolean").where(joined["road_id"].notna())
-        return gpd.GeoDataFrame(joined, geometry="geometry", crs=address_roads.crs)
+        if self.config.add_mismatch_reason:
+            mismatched = joined["name_matches"].eq(False).fillna(False)
+            joined[REASON_COLUMN] = pd.Series(pd.NA, index=joined.index, dtype="string")
+            joined.loc[mismatched, REASON_COLUMN] = [
+                mismatch_reason(name, full_road_name)
+                for name, full_road_name in zip(
+                    joined.loc[mismatched, "name"], joined.loc[mismatched, "full_road_name"], strict=True
+                )
+            ]
+        names = gpd.GeoDataFrame(joined, geometry=road_line_geometry, crs=road_lines.crs)
+        return names.rename_geometry("geometry") if road_line_geometry != "geometry" else names
 
     def select_name_rows(self, names: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         """Return the name rows to export: mismatches only, or every road line."""
@@ -358,11 +519,17 @@ class RoadLineComparer:
         config = self.config
         config.output_folder.mkdir(parents=True, exist_ok=True)
         self.write_about_file()
-        name_rows[NAME_OUTPUT_COLUMNS].to_csv(config.names_csv_path, index=False, encoding="utf-8")
-        joined_rows = name_rows.loc[name_rows["road_id"].notna(), NAME_OUTPUT_COLUMNS + ["geometry"]]
-        joined_rows.to_parquet(config.names_geoparquet_path, index=False)
+        columns = self.name_output_columns()
+        name_rows[columns].to_csv(config.names_csv_path, index=False, encoding="utf-8")
+        name_rows[columns + ["geometry"]].to_parquet(config.names_geoparquet_path, index=False)
         no_road_lines.to_parquet(config.no_roadline_path, index=False)
         review_areas.to_parquet(config.no_roadline_review_path, index=False)
+
+    def name_output_columns(self) -> list[str]:
+        """Return the name output columns, with ``mismatch_reason`` when it is enabled."""
+        if self.config.add_mismatch_reason:
+            return NAME_OUTPUT_COLUMNS + [REASON_COLUMN]
+        return list(NAME_OUTPUT_COLUMNS)
 
     def write_about_file(self) -> bool:
         """Write ``about_data.txt`` if it is not already in the output folder.
@@ -403,6 +570,10 @@ class RoadLineComparer:
             f"{result.joined} joined to an address road)"
         )
         print(f"Name mismatches: {result.name_mismatches}")
+        if config.add_mismatch_reason:
+            reasons = names[REASON_COLUMN].dropna().str.split(";").explode().value_counts()
+            for reason, count in reasons.items():
+                print(f"  {reason}: {count}")
         print(f"Exported {result.names_exported} name rows to {config.names_csv_path}")
         print(f"Exported {config.names_geoparquet_path}")
         print(
@@ -438,6 +609,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Name check: export every road line, not only joined road lines whose name does not match.",
     )
     parser.add_argument(
+        "--reason",
+        action="store_true",
+        help=(
+            "Name check: add a mismatch_reason column (no_road_line_name, no_address_name, "
+            "invalid_character, macron, spacing, punctuation, abbreviation, word_order, partial_name, "
+            "spelling or different_name)."
+        ),
+    )
+    parser.add_argument(
         "--buffer-metres",
         type=float,
         default=DEFAULT_BUFFER_METRES,
@@ -461,6 +641,7 @@ def config_from_args(args: argparse.Namespace) -> RoadLineCompareConfig:
         road_line_layer=args.road_line_layer,
         output_folder=args.output_folder,
         name_mismatches_only=not args.all,
+        add_mismatch_reason=args.reason,
         buffer_metres=args.buffer_metres,
         cluster_distance_metres=args.cluster_distance_metres,
     )

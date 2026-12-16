@@ -36,8 +36,8 @@ import pyogrio
 import shapely
 
 DEFAULT_GPKG_PATH = Path(r"C:\Data\toposource\topographic-data\topographic-data.gpkg")
-DEFAULT_OUTPUT_CSV = Path(r"C:\Temp\export\size\multipart_count_features.csv")
-DEFAULT_GEOJSON_FOLDER = Path(r"C:\Temp\export\size\multipart_feature_geojson")
+DEFAULT_OUTPUT_CSV = Path(r"C:\Temp\export\size\count_features.csv")
+DEFAULT_GEOJSON_FOLDER = Path(r"C:\Temp\export\size\feature_geojson")
 DEFAULT_SMALL_THRESHOLD = 1.0
 
 # Checks run in NZTM2000 so lengths are in metres and areas in square metres.

@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# PyInstaller spec for the command-line tools (other *.spec files stay ignored)
+!change-detection.spec

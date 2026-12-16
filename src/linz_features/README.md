@@ -33,6 +33,7 @@ Paths are **options**, with the usual locations as defaults; **--help** lists th
 ```bash
 uv run road-line-compare
 uv run road-line-compare --all
+uv run road-line-compare --reason
 uv run road-line-compare --road-line-path C:\Data\temp\release67\road_line.parquet
 ```
 
@@ -61,6 +62,7 @@ example:
 | **--road-line-layer** | road_line | Road line layer (**GeoPackage input only**). |
 | **--output-folder** | C:\Temp\export\road_line_compare | Output folder (created if missing). |
 | **--all** | off | Name check: export **every** road line instead of only mismatches. |
+| **--reason** | off | Name check: add a **mismatch_reason** column saying **why** each name differs. |
 | **--buffer-metres** | 15 | Buffer around each address road's halfway point. |
 | **--cluster-distance-metres** | 100 | Distance linking roads into one cluster. |
 
@@ -78,15 +80,47 @@ joined** (no **source_id**, or no address road with that id) have no
 By **default only mismatches are exported**: joined road lines whose
 **name_matches** is **False**. Use **--all** to export every road line.
 
-Columns: **t50_fid**, **source_id**, **name**, **road_id**, **full_road_name** and
-**name_matches**.
+Columns: **t50_fid**, **source_id**, **name**, **road_id**, **full_road_name**,
+**name_matches**, and **mismatch_reason** with **--reason**.
 
 | File | Mode | Contents |
 |---|---|---|
 | **road_line_names_mismatch.csv** | default | Joined road lines whose name **does not match**. |
-| **road_line_names_mismatch.parquet** | default | The same rows, with the **address road geometry** (in its own CRS). |
+| **road_line_names_mismatch.parquet** | default | The same rows, with the **road line geometry** (in the road line CRS). |
 | **road_line_names_export.csv** | **--all** | **Every** road line. **road_id** is null when the road line was not joined. |
-| **road_line_names_export.parquet** | **--all** | **Only joined road lines**, with the **address road geometry**. |
+| **road_line_names_export.parquet** | **--all** | The same rows, with the **road line geometry**. |
+
+### Mismatch Reasons
+
+With **--reason**, **mismatch_reason** is filled for rows where **name_matches** is
+**False** (and empty elsewhere). When the names become **equal** once some kinds
+of difference are allowed for, it lists **each kind that is needed**, separated
+by **;**:
+
+| Reason | Example (road line / address road) |
+|---|---|
+| **no_road_line_name** | *(no name)* / REID ROAD |
+| **no_address_name** | KAHU ROAD / *(no name)* |
+| **invalid_character** | A control character in a name, e.g. KĀ**U+0080**REAREA WAY / KĀREAREA WAY |
+| **macron** | POKAIROA ROAD / PŌKAIROA ROAD |
+| **spacing** | STATE HIGHWAY&nbsp;&nbsp;3 / STATE HIGHWAY 3 |
+| **punctuation** | BROOKSIDE & IRWELL ROAD / BROOKSIDE AND IRWELL ROAD; T.Y. DUNCAN ROAD / T Y DUNCAN ROAD |
+| **abbreviation** | MT CURL ROAD / MOUNT CURL ROAD (RD, ST, AVE, DR, PL, CRES, TCE, MT, ...) |
+
+For example, Taupo Rd / TAUPŌ ROAD gives **macron;abbreviation**. A kind is only
+listed when the names still differ without it, so a macron on **both** names is
+not reported.
+
+When the names **still differ**, it is one of:
+
+| Reason | Example (road line / address road) |
+|---|---|
+| **word_order** | RUATOKI VALLEY ROAD / RŪĀTOKI ROAD VALLEY |
+| **partial_name** | One name contains the other: HEUHEU STREET / TE HEUHEU STREET |
+| **spelling** | At least 80% similar: KEPA ROAD / KEEPA ROAD |
+| **different_name** | MAIN ROAD / STATE HIGHWAY 7 |
+
+The run prints a count for each reason.
 
 ## Missing Road Line Check
 
@@ -117,7 +151,7 @@ it to get a fresh copy; **edits to it are kept**.
 ```python
 from src.linz_features.road_line_compare import RoadLineCompareConfig, RoadLineComparer
 
-result = RoadLineComparer(RoadLineCompareConfig(name_mismatches_only=False)).run()
+result = RoadLineComparer(RoadLineCompareConfig(add_mismatch_reason=True)).run()
 print(result.name_mismatches, result.address_roads_without_road_lines)
 ```
 
@@ -150,9 +184,9 @@ With no **--layers**, **every line and polygon layer** is checked (2D or 3D).
 |---|---|---|
 | **--gpkg** | C:\Data\toposource\topographic-data\topographic-data.gpkg | Input GeoPackage. |
 | **--layers** | every line and polygon layer | Layers to check. |
-| **--output-csv** | C:\Temp\export\multipart_count_features.csv | CSV of flagged features (folder created if missing). |
+| **--output-csv** | C:\Temp\export\size\count_features.csv | CSV of flagged features (folder created if missing). |
 | **--export-geojson** | off | Also write each flagged feature to its own GeoJSON file. |
-| **--geojson-folder** | C:\Temp\export\multipart_feature_geojson | Folder for the GeoJSON files. |
+| **--geojson-folder** | C:\Temp\export\size\feature_geojson | Folder for the GeoJSON files. |
 | **--small-threshold** | 1 | Metres for lines, square metres for polygons. |
 
 ### Outputs

@@ -45,7 +45,7 @@ uv run generate-datachange --help
 
 | Command | Extra | Purpose |
 |---|---|---|
-| **road-line-compare** | core | Road lines whose **name** does not match their address road's **full_road_name** (**--all** for every road line), and address roads with no road line, grouped into review areas. |
+| **road-line-compare** | core | Road lines whose **name** does not match their address road's **full_road_name** (**--all** for every road line, **--reason** for why), and address roads with no road line, grouped into review areas. |
 | **check-multipart-size** | core | Line and polygon features that are **multipart**, **smaller than 1 m / 1 m²**, or **empty**, to CSV (and GeoJSON with **--export-geojson**). |
 | **generate-datachange** | parquet | Changelog of added, removed and updated features between two GeoParquet releases. |
 | **compare-geometry** | core | Current features with no previous feature nearby. |
@@ -65,7 +65,7 @@ safe and only describes them.
 
 ## Docker
 
-The [Dockerfile](Dockerfile) builds **one image with every command**. Build it from
+The [Dockerfile](Dockerfile) builds **one image with every command**. See **[README_DOCKER.md](README_DOCKER.md)** for full build and run instructions with **Docker** (Linux) and **wslc** (Windows). Build it from
 the repository root with Docker (or **wslc build**, which takes the same options):
 
 ```bash
@@ -91,6 +91,11 @@ docker run --rm -v /tmp/wsf:/wsf changedetection wsf-extract --name queenstown \
 **Mount folders** for inputs and outputs (**-v host_folder:/container_folder**) and
 use the **container paths** in the options. The **PostgreSQL** commands, whose
 settings are **in the script**, are meant to run **locally**, not in Docker.
+
+## Windows Executables
+
+The core commands can also be built into **Windows executables** with
+PyInstaller, to run without Python or uv. See **[PYINSTALLER.md](PYINSTALLER.md)**.
 
 ## Troubleshooting
 
