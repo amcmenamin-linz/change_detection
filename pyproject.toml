@@ -42,7 +42,7 @@ wsf = [
 
 # Run with `uv run <command> --help`. The extra each command needs is noted.
 [project.scripts]
-# linz_features (core; paths are set inside each script)
+# linz_features (core)
 road-line-compare = "src.linz_features.road_line_compare:main"
 road-line-names = "src.linz_features.road_line_names:main"
 # parquet_compare_data

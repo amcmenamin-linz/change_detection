@@ -45,8 +45,8 @@ uv run generate-datachange --help
 
 | Command | Extra | Purpose |
 |---|---|---|
-| **road-line-compare** | core | Road name mismatches and address roads with no road line. **Paths are set in the script.** |
-| **road-line-names** | core | Fill road line names from the address roads. **Paths are set in the script.** |
+| **road-line-compare** | core | Road name mismatches and address roads with no road line, grouped into review areas. |
+| **road-line-names** | core | Road lines whose **name** does not match their address road's **full_road_name** (**--all** for every road line). |
 | **generate-datachange** | parquet | Changelog of added, removed and updated features between two GeoParquet releases. |
 | **compare-geometry** | core | Current features with no previous feature nearby. |
 | **generate-datachange-postgres** | postgres | Changelog between two PostgreSQL schemas. **Settings are in the script.** |
@@ -59,9 +59,9 @@ uv run generate-datachange --help
 The **-example** commands run saved settings (**--list-examples**, **--example
 queenstown**, **--dry-run**).
 
-**Commands marked "set in the script" run straight away** with the values written
-in their file, so edit those first. Their **--help** is safe and only describes
-them.
+**The two PostgreSQL commands** (marked "Settings are in the script") run straight away
+with the values written in their file, so edit those first. Their **--help** is
+safe and only describes them.
 
 ## Docker
 
@@ -89,8 +89,8 @@ docker run --rm -v /tmp/wsf:/wsf changedetection wsf-extract --name queenstown \
 ```
 
 **Mount folders** for inputs and outputs (**-v host_folder:/container_folder**) and
-use the **container paths** in the options. The commands with paths **set in the
-script** use Windows paths, so they are meant to run **locally**, not in Docker.
+use the **container paths** in the options. The **PostgreSQL** commands, whose
+settings are **in the script**, are meant to run **locally**, not in Docker.
 
 ## Troubleshooting
 
