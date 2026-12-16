@@ -1,8 +1,13 @@
 # LINZ Features
 
-Compare the **NZ roads pilot** (address road centrelines) with **Topo50 road
-lines**, in one command, **road-line-compare** (**road_line_compare.py**). It runs
-two checks:
+Checks on Topo50 data, one command each:
+
+| Command | Script | What it does |
+|---|---|---|
+| **road-line-compare** | **road_line_compare.py** | Compares the **NZ roads pilot** (address road centrelines) with **Topo50 road lines**. See below. |
+| **check-multipart-size** | **check_multipart_size.py** | Flags **multipart**, **very small** and **empty** line and polygon features. See [Multipart And Size Check](#multipart-and-size-check). |
+
+**road-line-compare** runs two checks:
 
 | Check | Finds | Outputs |
 |---|---|---|
@@ -114,4 +119,65 @@ from src.linz_features.road_line_compare import RoadLineCompareConfig, RoadLineC
 
 result = RoadLineComparer(RoadLineCompareConfig(name_mismatches_only=False)).run()
 print(result.name_mismatches, result.address_roads_without_road_lines)
+```
+
+## Multipart And Size Check
+
+**check-multipart-size** reads line and polygon layers from a GeoPackage
+(**topographic-data.gpkg** by default), transforms them to **NZTM2000 (EPSG:2193)**
+so sizes are in metres, and flags each feature whose geometry is:
+
+| Flag | Meaning |
+|---|---|
+| **multipart** | A MultiLineString or MultiPolygon with **more than one part**. |
+| **line_length_lt_1m** | A line **shorter than 1 m**. |
+| **polygon_area_lt_1m2** | A polygon **smaller than 1 m²**. |
+| **empty** | A line or polygon with **no coordinates**. |
+
+A feature can have several flags, separated by **;**. Points, geometry collections,
+curves and null geometries are not checked. **--small-threshold** changes the 1 m /
+1 m² limit; the flag names stay the same.
+
+```bash
+uv run check-multipart-size
+uv run check-multipart-size --layers vegetation land_cover railway_line
+uv run check-multipart-size --export-geojson --small-threshold 5
+```
+
+With no **--layers**, **every line and polygon layer** is checked (2D or 3D).
+
+| Option | Default | Description |
+|---|---|---|
+| **--gpkg** | C:\Data\toposource\topographic-data\topographic-data.gpkg | Input GeoPackage. |
+| **--layers** | every line and polygon layer | Layers to check. |
+| **--output-csv** | C:\Temp\export\multipart_count_features.csv | CSV of flagged features (folder created if missing). |
+| **--export-geojson** | off | Also write each flagged feature to its own GeoJSON file. |
+| **--geojson-folder** | C:\Temp\export\multipart_feature_geojson | Folder for the GeoJSON files. |
+| **--small-threshold** | 1 | Metres for lines, square metres for polygons. |
+
+### Outputs
+
+**The CSV** has one row per flagged feature, from every layer:
+
+| Column | Contents |
+|---|---|
+| **layer** | Layer name. |
+| **id**, **t50_fid**, **type**, **subtype**, **created_at** | Feature attributes; empty when the layer has no such field. A **t50_fid** that is not a whole number is left empty. |
+| **geometry_check** | The flags, e.g. **multipart** or **multipart;polygon_area_lt_1m2**. |
+| **part_count** | Number of parts (0 for empty geometries). |
+| **length_m** | Length in metres (lines only). |
+| **area_m2** | Area in square metres (polygons only). |
+
+**The GeoJSON files** (with **--export-geojson**) hold one feature each, with **all
+its attributes**, named **<layer>\_<t50_fid>\_<id>.geojson**. A missing
+**t50_fid** is written as **no-t50fid**, and a missing **id** as **row<n>**. The
+coordinates are in **EPSG:2193**, not WGS84.
+
+### From Python
+
+```python
+from src.linz_features.check_multipart_size import MultipartSizeChecker, MultipartSizeConfig
+
+result = MultipartSizeChecker(MultipartSizeConfig(layers=("vegetation",), export_geojson=True)).run()
+print(result.flagged, result.multipart, result.small)
 ```

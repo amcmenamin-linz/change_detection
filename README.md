@@ -8,7 +8,7 @@ road names, **GeoParquet release changelogs**, and new settlement from the
 
 | Package | What it does | Details |
 |---|---|---|
-| **src/linz_features** | Compares the **NZ roads pilot** with **Topo50 road lines**. | [README](src/linz_features/README.md) |
+| **src/linz_features** | Compares the **NZ roads pilot** with **Topo50 road lines**, and flags **multipart and very small** Topo50 features. | [README](src/linz_features/README.md) |
 | **src/parquet_compare_data** | **Added / removed / updated** changelogs between GeoParquet (or PostgreSQL) releases, geometry checks, and GeoParquet exports. | [README](src/parquet_compare_data/README.md) |
 | **src/world_settlement_footprint** | Downloads **WSF** data, extracts the newest built-up change and **clusters** it. | [README](src/world_settlement_footprint/README.md) |
 
@@ -46,6 +46,7 @@ uv run generate-datachange --help
 | Command | Extra | Purpose |
 |---|---|---|
 | **road-line-compare** | core | Road lines whose **name** does not match their address road's **full_road_name** (**--all** for every road line), and address roads with no road line, grouped into review areas. |
+| **check-multipart-size** | core | Line and polygon features that are **multipart**, **smaller than 1 m / 1 m²**, or **empty**, to CSV (and GeoJSON with **--export-geojson**). |
 | **generate-datachange** | parquet | Changelog of added, removed and updated features between two GeoParquet releases. |
 | **compare-geometry** | core | Current features with no previous feature nearby. |
 | **generate-datachange-postgres** | postgres | Changelog between two PostgreSQL schemas. **Settings are in the script.** |

@@ -44,6 +44,7 @@ wsf = [
 [project.scripts]
 # linz_features (core)
 road-line-compare = "src.linz_features.road_line_compare:main"
+check-multipart-size = "src.linz_features.check_multipart_size:main"
 # parquet_compare_data
 generate-datachange = "src.parquet_compare_data.generate_datachange_cli:main"            # parquet
 compare-geometry = "src.parquet_compare_data.compare_geometry:main"                       # core
