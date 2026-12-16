@@ -45,8 +45,7 @@ uv run generate-datachange --help
 
 | Command | Extra | Purpose |
 |---|---|---|
-| **road-line-compare** | core | Road name mismatches and address roads with no road line, grouped into review areas. |
-| **road-line-names** | core | Road lines whose **name** does not match their address road's **full_road_name** (**--all** for every road line). |
+| **road-line-compare** | core | Road lines whose **name** does not match their address road's **full_road_name** (**--all** for every road line), and address roads with no road line, grouped into review areas. |
 | **generate-datachange** | parquet | Changelog of added, removed and updated features between two GeoParquet releases. |
 | **compare-geometry** | core | Current features with no previous feature nearby. |
 | **generate-datachange-postgres** | postgres | Changelog between two PostgreSQL schemas. **Settings are in the script.** |
