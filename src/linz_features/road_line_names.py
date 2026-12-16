@@ -39,7 +39,7 @@ DEFAULT_ROADS_LAYER = "nz_roads_pilot"
 DEFAULT_ROAD_LINE_GPKG = Path(r"C:\Data\toposource\topographic-data\topographic-data.gpkg")
 DEFAULT_ROAD_LINE_LAYER = "road_line"
 
-DEFAULT_OUTPUT_FOLDER = Path(r"C:\Temp\export\change_detection")
+DEFAULT_OUTPUT_FOLDER = Path(r"C:\Temp\export\road_line_compare")
 
 OUTPUT_COLUMNS = ["t50_fid", "source_id", "name", "road_id", "full_road_name", "name_matches"]
 
